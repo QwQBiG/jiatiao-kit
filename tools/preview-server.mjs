@@ -156,7 +156,8 @@ async function serveAdminApi(nodeRequest, nodeResponse, pathname) {
 }
 
 async function serveStatic(nodeResponse, pathname, pageUrl) {
-    let relativePath = decodeURIComponent(pathname);
+    const sharePage = isSharePage(pathname);
+    let relativePath = sharePage ? SHARE_PAGE_PATH : decodeURIComponent(pathname);
     if (relativePath.endsWith('/')) relativePath += 'index.html';
     const filePath = path.resolve(publicRoot, '.' + relativePath);
     if (!filePath.startsWith(publicRoot + path.sep)) {
@@ -165,7 +166,7 @@ async function serveStatic(nodeResponse, pathname, pageUrl) {
     }
     try {
         let content = await readFile(filePath);
-        if (isSharePage(pathname)) content = Buffer.from(renderShareHead(content.toString('utf8'), pageUrl), 'utf8');
+        if (sharePage) content = Buffer.from(renderShareHead(content.toString('utf8'), pageUrl), 'utf8');
         const headers = {
             'Content-Type': mimeTypes.get(path.extname(filePath)) || 'application/octet-stream',
             'Cache-Control': 'no-store'

@@ -33,9 +33,17 @@ test('a fresh preview links to a synthetic record and restricts local administra
     assert.equal(pageUrl.origin, origin);
     const id = pageUrl.searchParams.get('id');
     assert.match(id, /^[\da-f]{32}$/);
-    const document = await fetch(pageUrl);
-    assert.equal(document.status, 200);
-    assert.match(await document.text(), /<title>请假<\/title>/);
+    for (const suffix of ['', 'index', 'index.html']) {
+        const variant = new URL(suffix + pageUrl.search, pageUrl);
+        const document = await fetch(variant);
+        assert.equal(document.status, 200, variant.pathname);
+        const html = await document.text();
+        assert.match(html, /<title>请假<\/title>/);
+        assert.ok(html.includes('<meta property="og:url" content="' + pageUrl.href + '">'));
+        const headersOnly = await fetch(variant, { method: 'HEAD' });
+        assert.equal(headersOnly.status, 200, variant.pathname);
+        assert.equal(await headersOnly.text(), '');
+    }
     assert.equal((await fetch(origin + '/admin/')).status, 200);
     const api = origin + '/api/leave/' + id;
     const payload = await (await fetch(api)).json();
