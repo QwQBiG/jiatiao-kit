@@ -1,4 +1,4 @@
-import { attachmentManifest } from './leave-attachments.js';
+import { attachmentManifest, attachmentError as inputError } from './leave-attachments.js';
 
 var STATUSES = new Set(['approved', 'pending', 'rejected']);
 var REQUIRED = [
@@ -44,7 +44,7 @@ export function normalizeRecord(input, existing, role) {
     }
     REQUIRED.forEach(function (field) {
         if (typeof source[field] !== 'string' || !source[field].trim()) {
-            throw new Error('INVALID_' + field.toUpperCase());
+            throw inputError('INVALID_' + field.toUpperCase());
         }
         source[field] = source[field].trim();
     });
@@ -52,9 +52,12 @@ export function normalizeRecord(input, existing, role) {
     source.dorm = String(source.dorm || '-').trim();
     source.status = STATUSES.has(source.status) ? source.status : 'pending';
     source.needLeaveSchool = Boolean(source.needLeaveSchool);
-    source.startAt = new Date(source.startAt).toISOString();
-    source.endAt = new Date(source.endAt).toISOString();
-    if (Date.parse(source.endAt) <= Date.parse(source.startAt)) throw new Error('INVALID_TIME_RANGE');
+    var startDate = new Date(source.startAt), endDate = new Date(source.endAt);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+        throw inputError('INVALID_TIME_RANGE');
+    }
+    source.startAt = startDate.toISOString();
+    source.endAt = endDate.toISOString();
     return source;
 }
 
