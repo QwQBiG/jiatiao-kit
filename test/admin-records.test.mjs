@@ -93,7 +93,61 @@ test('concurrent explicit profile creation commits once and a duplicate cannot l
     const submit = () => create(context({ ...recordInput, createStudent: true }));
     const responses = await Promise.all([submit(), submit()]);
     assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+    assert.deepEqual(await responses.find(response => response.status === 409).json(), { error: 'STUDENT_ALREADY_EXISTS' });
     assert.equal(trace.reads.length, 0);
+    for (const table of ['students', 'leave_share_records', 'admin_audit_log']) {
+        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 1);
+    }
+});
+
+test('create and update hide unknown read and save failures and recover with the same database', async t => {
+    t.mock.method(console, 'error', () => {});
+    const { db, DB, context, add } = await fixture(t);
+    const record = await add();
+    const readFailure = new Error('Synthetic database read details');
+    const saveFailure = Object.assign(new Error('Synthetic database save details'), { status: 400 });
+    const unreadable = { prepare() { return { bind() { return this; }, async first() { throw readFailure; } }; } };
+    const unsavable = { ...DB, async batch() { throw saveFailure; } };
+    for (const [handler, body, id, method, storage] of [
+        [create, { ...recordInput, createStudent: false }, null, 'POST', unreadable],
+        [update, { reason: 'Changed example' }, record.shareId, 'PUT', unreadable],
+        [create, { ...recordInput, studentId: 'EXAMPLE-FAILED', createStudent: true }, null, 'POST', unsavable],
+        [update, { reason: 'Changed example' }, record.shareId, 'PUT', unsavable]
+    ]) {
+        const value = context(body, id, owner, method); value.env.DB = storage;
+        const response = await handler(value);
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), { error: 'SERVICE_UNAVAILABLE' });
+        assert.match(response.headers.get('Cache-Control'), /private, no-store/);
+    }
+    for (const table of ['students', 'leave_share_records', 'admin_audit_log']) {
+        assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 1);
+    }
+    assert.equal(db.prepare('SELECT reason FROM leave_share_records').get().reason, recordInput.reason);
+    const created = await create(context({ ...recordInput, studentId: 'EXAMPLE-RECOVERY', createStudent: true }));
+    assert.equal(created.status, 201);
+    const updated = await update(context({ reason: 'Recovered example' }, record.shareId, owner, 'PUT'));
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).record.reason, 'Recovered example');
+});
+
+test('create and update retain 400 input errors, including invalid dates, without writing', async t => {
+    t.mock.method(console, 'error', () => {});
+    const { db, context, add } = await fixture(t);
+    const record = await add();
+    for (const [input, code] of [
+        [{ name: ' ' }, 'INVALID_NAME'],
+        [{ startAt: 'not a date' }, 'INVALID_TIME_RANGE'],
+        [{ endAt: 'not a date' }, 'INVALID_TIME_RANGE'],
+        [{ endAt: recordInput.startAt }, 'INVALID_TIME_RANGE']
+    ]) {
+        const responses = [await create(context({ ...recordInput, studentId: 'EXAMPLE-INVALID', createStudent: true, ...input })),
+            await update(context(input, record.shareId, owner, 'PUT'))];
+        for (const response of responses) {
+            assert.equal(response.status, 400);
+            assert.deepEqual(await response.json(), { error: code });
+        }
+    }
     for (const table of ['students', 'leave_share_records', 'admin_audit_log']) {
         assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 1);
     }

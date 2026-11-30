@@ -197,7 +197,8 @@ test('history pruning and direct SQL cascade-delete thumbnails and maintain boun
     f.db.exec(`CREATE TRIGGER test_audit_failure BEFORE INSERT ON admin_audit_log
         BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`);
     const failed = await create(f.context({ ...input, attachments: [{ data: DATA }] }));
-    assert.equal(failed.status, 400);
+    assert.equal(failed.status, 503);
+    assert.deepEqual(await failed.json(), { error: 'SERVICE_UNAVAILABLE' });
     assert.equal(f.usage(), changed.length);
     assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM leave_record_attachments').get().n, 1);
     assert.ok(f.db.prepare('SELECT share_id FROM leave_share_records WHERE share_id=?').get(record.shareId));

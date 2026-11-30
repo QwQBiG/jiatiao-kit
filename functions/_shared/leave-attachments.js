@@ -7,7 +7,7 @@ export const MAX_BODY_BYTES = 262144;
 export const ATTACHMENT_ID = /^[0-9a-f]{32}$/;
 
 export function attachmentError(code, status = 400) {
-    return Object.assign(new Error(code), { status });
+    return Object.assign(new Error(code), { status, expose: true });
 }
 
 export async function readRecordInput(request) {
@@ -65,7 +65,10 @@ export function attachmentWriteError(error) {
     const message = String(error.message);
     if (message.includes('attachment_storage_quota')) return { error: 'ATTACHMENT_QUOTA_EXCEEDED', status: 409 };
     if (message.includes('attachment_manifest_conflict')) return { error: 'ATTACHMENT_CONFLICT', status: 409 };
-    return { error: error.message, status: error.status || 400 };
+    if (error.expose === true && error.status >= 400 && error.status < 500) {
+        return { error: message, status: error.status };
+    }
+    return { error: 'SERVICE_UNAVAILABLE', status: 503 };
 }
 
 export function prepareAttachments(input, existing = null) {
