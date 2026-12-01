@@ -1,7 +1,7 @@
 import { isSharePage, renderShareHeadStream } from '../../../_shared/share-card.js';
 import { ID_PATTERN, readLeaveRecord, createLeavePayload } from '../../../_shared/leave-record.js';
 import { SHARE_ASSET_LINK } from '../../../_shared/share-assets.js';
-import { loadShareInline } from '../../../_shared/share-inline.js';
+import { loadShareInline, shareInlineIsEmbedded } from '../../../_shared/share-inline.js';
 import { shareTemplateBody } from '../../../_shared/share-template.js';
 
 export async function onRequest(context) {
@@ -62,7 +62,8 @@ export async function onRequest(context) {
     for (const name of ['hash', 'db']) {
         if (typeof timings[name] === 'number') headers.append('Server-Timing', `${name};dur=${timings[name].toFixed(2)}`);
     }
-    if (inlineRequest) headers.append('Server-Timing', `inline;dur=${inlineMs.toFixed(2)}`);
+    if (inlineRequest) headers.append('Server-Timing',
+        `inline;dur=${inlineMs.toFixed(2)}${shareInlineIsEmbedded ? ';desc="embedded"' : ''}`);
     const assetDescription = context.request.method === 'HEAD' ? 'headers-only' : template.reused ? 'body-reused' : 'body-read';
     headers.append('Server-Timing', `assets;dur=${assetMs.toFixed(2)};desc="${assetDescription}", prepare;dur=${(performance.now() - startedAt).toFixed(2)}`);
     const body = context.request.method === 'HEAD' ? null : renderShareHeadStream(template.body, context.request.url, bootstrap, inline);

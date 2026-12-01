@@ -70,7 +70,9 @@ node tools/cloudflare.mjs check
 node tools/cloudflare.mjs deploy
 ```
 
-`build` 只在本地编译 Functions；`check` 只读取远程资源并核对所选 D1。`deploy` 在你确认后先应用该环境迁移，再明确发布到预览分支。发布后用无痕窗口核对管理入口需要登录、后台权限正确、分享链接可用。
+`build` 在本地编译 Functions。`check` 读取远程资源并核对所选 D1。`build` 和 `deploy` 都从本次构建的静态目录提前生成分享页内联样式和脚本，减少运行时资源读取。
+
+`deploy` 在你确认后应用该环境迁移，再明确发布到预览分支。发布后用无痕窗口核对管理入口需要登录、后台权限正确、分享链接可用。
 
 脚本在 `.local/cloudflare/` 内创建临时工作区，仅复制 `public/`、`functions/`、`migrations/`，并生成对应环境的 `wrangler.jsonc`。结束时清理这一工作区，不覆盖仓库中的 Wrangler 文件。Pages 的 Dashboard 拖放不会编译 `functions/`，不要用拖放 `public/` 代替此流程。
 

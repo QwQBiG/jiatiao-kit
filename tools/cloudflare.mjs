@@ -5,6 +5,7 @@ import path from 'node:path';
 import { cliRunner, jsonResult } from './cloudflare-cli.mjs';
 import { readLocal, saveLocal, validateBase, permissionVars } from './cloudflare-config.mjs';
 import { createWorkspace, themeSelection } from './cloudflare-workspace.mjs';
+import { prepareShareInline } from './prepare-share-inline.mjs';
 
 const GUIDE = `Cloudflare Pages + D1 部署引导
 所有账户和资源均使用你自己的配置，不含预设账户或数据库。
@@ -176,6 +177,7 @@ export async function cloudflare(argv = [], options = {}) {
             }
         }
         workspace = await createWorkspace(root, config, mode, { withPermissions: command === 'deploy', themeFiles });
+        if (['build', 'deploy'].includes(command)) await prepareShareInline(workspace.directory);
         const cliOptions = { cwd: workspace.directory, accountId: config.accountId };
         if (command === 'build') {
             await run(['pages', 'functions', 'build', 'functions', '--outdir', 'worker',
