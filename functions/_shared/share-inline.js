@@ -1,11 +1,14 @@
 import { SHARE_ASSET_LINK } from './share-assets.js';
 import { appendIconSubset } from './share-icon-subset.js';
+import built from './share-inline-build.js';
 
 const SHARE_ROOT = '/wec-counselor-leave-apps/leave/share/';
 const publicResources = new WeakMap();
 const INLINE_BUDGET_MS = 400;
 const resources = [...SHARE_ASSET_LINK.matchAll(/<([^>]+)>;\s*rel=preload;\s*as=(style|script)/g)]
     .map(([, path, type]) => ({ path, type }));
+const builtReplacements = built?.link === SHARE_ASSET_LINK ? built.replacements : null;
+export const shareInlineIsEmbedded = Boolean(builtReplacements);
 
 export function rewriteShareCss(source, assetUrl) {
     return source.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi, (match, quoted, single, plain) => {
@@ -26,7 +29,7 @@ function originalTag(resource, index) {
         : `<link rel="stylesheet" href="${relative}">`;
 }
 
-async function fetchPublicResources(assets, pageUrl, signal) {
+export async function fetchPublicResources(assets, pageUrl, signal) {
     if (resources.length !== 4 || resources.filter(resource => resource.type === 'style').length !== 3) return null;
     try {
         const replacements = await Promise.all(resources.map(async (resource, index) => {
@@ -64,6 +67,7 @@ async function fetchPublicResources(assets, pageUrl, signal) {
 }
 
 export async function loadShareInline(assets, pageUrl) {
+    if (builtReplacements) return builtReplacements;
     let entry = publicResources.get(assets);
     if (entry?.replacements) return entry.replacements;
     let controller;

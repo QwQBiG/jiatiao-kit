@@ -9,6 +9,7 @@ import path from 'node:path';
 import { cloudflare } from '../tools/cloudflare.mjs';
 import { configPath, readLocal, saveLocal } from '../tools/cloudflare-config.mjs';
 import { cliRunner } from '../tools/cloudflare-cli.mjs';
+import { SHARE_ASSET_LINK } from '../functions/_shared/share-assets.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const temporary = await mkdtemp(path.join(tmpdir(), 'jt-test-'));
@@ -26,6 +27,16 @@ async function fixture({ ready = false } = {}) {
     await writeFile(path.join(root, 'package.json'), '{"type":"module"}\n', 'utf8');
     await writeFile(path.join(root, 'public', 'index.html'), '<!doctype html><title>Fixture</title>', 'utf8');
     await writeFile(path.join(root, 'functions', 'hello.js'), "export function onRequest(){return new Response('Fixture')}\n", 'utf8');
+    const assetPaths = [...SHARE_ASSET_LINK.matchAll(/<([^>]+)>/g)].map(([, value]) => new URL(value, 'https://example.test').pathname);
+    assetPaths.push('/wec-counselor-leave-apps/leave/share/index.html');
+    for (const file of assetPaths) {
+        const destination = path.join(root, 'public', file.slice(1));
+        await mkdir(path.dirname(destination), { recursive: true });
+        await copyFile(path.join(directory, '..', 'public', file.slice(1)), destination);
+    }
+    await mkdir(path.join(root, 'functions', '_shared'), { recursive: true });
+    await copyFile(path.join(directory, '..', 'functions', '_shared', 'share-inline-build.js'),
+        path.join(root, 'functions', '_shared', 'share-inline-build.js'));
     await writeFile(path.join(root, 'migrations', '0001.sql'), 'CREATE TABLE fixture(id TEXT);\n', 'utf8');
     await writeFile(path.join(root, 'wrangler.jsonc'), '{"name":"tracked-placeholder"}\n', 'utf8');
     await copyFile(path.join(directory, '..', 'cloudflare.example.json'), path.join(root, 'cloudflare.example.json'));
@@ -130,7 +141,11 @@ test('failed migration never deploys and the next setup resumes with its saved D
 test('deploy defaults to an explicit preview branch and a distinct binding; production is explicit', async () => {
     const { root, config } = await fixture({ ready: true });
     const state = mock(config, { ready: true }), messages = [];
-    await cloudflare(['deploy', '--yes'], { root, run: state.run, log: message => messages.push(message) });
+    await cloudflare(['deploy', '--yes'], { root, run: async (args, options) => {
+        const built = await readFile(path.join(options.cwd, 'functions', '_shared', 'share-inline-build.js'), 'utf8');
+        assert.ok(built.includes('export default {') && built.includes('data-share-app-version'));
+        return state.run(args, options);
+    }, log: message => messages.push(message) });
     const preview = state.calls.find(call => call.args[1] === 'deploy');
     assert.equal(preview.args.at(-1), 'template-preview');
     assert.equal(preview.generated.d1_databases[0].database_id, PRODUCTION);
@@ -144,6 +159,15 @@ test('deploy defaults to an explicit preview branch and a distinct binding; prod
     assert.equal(production.args.at(-1), 'main');
     assert.equal(production.generated.vars.ACCESS_AUD, config.permissions.production.aud);
     assert.ok(state.calls.filter(call => call.args.includes('apply')).every(call => call.args.at(-1) === 'production'));
+});
+
+test('missing share assets stop deployment before remote checks or migrations', async () => {
+    const { root, config } = await fixture({ ready: true });
+    await rm(path.join(root, 'public', 'wec-counselor-leave-apps', 'leave', 'share', 'app.js'));
+    const state = mock(config, { ready: true });
+    await assert.rejects(cloudflare(['deploy', '--yes'], { root, run: state.run, log() {} }), /Could not embed/);
+    assert.equal(state.calls.length, 0);
+    assert.deepEqual((await readdir(path.dirname(configPath(root)))).filter(name => name.startsWith('build-')), []);
 });
 
 test('missing permissions, shared databases, wrong accounts and declined consent cannot deploy', async () => {
@@ -247,6 +271,7 @@ test('real local Wrangler builds Functions and reapplies only local preview migr
     let builds = 0;
     await cloudflare(['build'], { root, log() {}, run: async (args, options) => {
         assert.deepEqual(args.slice(0, 3), ['pages', 'functions', 'build']);
+        assert.match(await readFile(path.join(options.cwd, 'functions', '_shared', 'share-inline-build.js'), 'utf8'), /^export default \{/);
         const result = await actual(args, options);
         assert.ok((await readdir(path.join(options.cwd, 'worker'))).length > 0);
         // Keep SQLite files outside the nested deployment workspace on Windows.
