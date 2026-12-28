@@ -28,6 +28,10 @@ async function fixture({ ready = false } = {}) {
     await writeFile(path.join(root, 'public', 'index.html'), '<!doctype html><title>Fixture</title>', 'utf8');
     await writeFile(path.join(root, 'functions', 'hello.js'), "export function onRequest(){return new Response('Fixture')}\n", 'utf8');
     const assetPaths = [...SHARE_ASSET_LINK.matchAll(/<([^>]+)>/g)].map(([, value]) => new URL(value, 'https://example.test').pathname);
+    for (const name of ['admin', 'share-card']) {
+        await cp(path.join(directory, '..', 'public', name), path.join(root, 'public', name), { recursive: true });
+    }
+    assetPaths.push('/_headers');
     assetPaths.push('/wec-counselor-leave-apps/leave/share/index.html');
     for (const file of assetPaths) {
         const destination = path.join(root, 'public', file.slice(1));
@@ -144,6 +148,8 @@ test('deploy defaults to an explicit preview branch and a distinct binding; prod
     await cloudflare(['deploy', '--yes'], { root, run: async (args, options) => {
         const built = await readFile(path.join(options.cwd, 'functions', '_shared', 'share-inline-build.js'), 'utf8');
         assert.ok(built.includes('export default {') && built.includes('data-share-app-version'));
+        const admin = await readFile(path.join(options.cwd, 'public', 'admin', 'index.html'), 'utf8');
+        assert.match(admin, /src="\.\/code\/admin-[a-f0-9]{16}\.js"/);
         return state.run(args, options);
     }, log: message => messages.push(message) });
     const preview = state.calls.find(call => call.args[1] === 'deploy');
