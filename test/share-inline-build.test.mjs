@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const share = '/wec-counselor-leave-apps/leave/share/';
 const request = new Request('https://example.test' + share + 'index.html');
 
-test('a prepared Worker needs only the template asset and emits the same document', async t => {
+test('a prepared Worker emits the same document without static reads and uses fresh data', async t => {
     const temporary = await realpath(tmpdir());
     const workspace = await mkdtemp(path.join(temporary, 'jt-inline-'));
     t.after(async () => {
@@ -40,18 +40,40 @@ test('a prepared Worker needs only the template asset and emits the same documen
         assert.equal(response.status, 200);
         assert.equal(response.headers.get('Link'), null);
         assert.match(response.headers.get('Cache-Control'), /^private, no-store/);
-        assert.equal(response.headers.get('Server-Timing').includes('desc="embedded"'), count === 1);
+        assert.equal(response.headers.get('Server-Timing').includes('desc="embedded"'), count === 0);
         assert.equal(requested.length, count);
-        if (count === 1) assert.deepEqual(requested, [share]);
         return response.text();
     }
-    assert.equal(await render(prepared, 1), await render(unbundled, 5));
+    assert.equal(await render(prepared, 0), await render(unbundled, 5));
+    const url = request.url + '?id=' + 'abcd'.repeat(8);
+    let reads = 0;
+    let row = { status: 'approved', reason: '</script> & __CARD_IMAGE_URL__', leave_type: 'Example',
+        start_at: '2026-01-01T00:00:00Z', end_at: '2026-01-02T00:00:00Z' };
+    const env = { DB: { prepare: () => ({ bind: () => ({ async first() { reads++; return row; } }) }) } };
+    const navigate = (method = 'GET') => prepared({ request: new Request(url, { method }), env });
+    const response = await navigate();
+    assert.equal(response.headers.get('X-Frame-Options'), 'DENY');
+    assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
+    assert.match(response.headers.get('Server-Timing'), /assets;dur=0\.00;desc="embedded"/);
+    const bootstrap = html => JSON.parse(/id="leaveBootstrap" type="application\/json">([\s\S]*?)<\/script>/.exec(html)[1]);
+    const html = await response.text();
+    assert.equal(html.includes(row.reason), false);
+    assert.equal(bootstrap(html).payload.record.reason, row.reason);
+    row = { ...row, expires_at: '2000-01-01T00:00:00Z' };
+    assert.equal(bootstrap(await (await navigate()).text()).status, 410);
+    row = null;
+    assert.equal(bootstrap(await (await navigate()).text()).status, 404);
+    assert.equal((await navigate('HEAD')).body, null);
+    assert.equal(reads, 3);
     const script = path.join(workspace, 'public', share.slice(1), 'app.js');
     const originalScript = await readFile(script, 'utf8');
     await writeFile(script, originalScript + '\n// changed asset\n', 'utf8');
     await assert.rejects(prepareShareInline(workspace), /Could not embed/);
     await writeFile(script, originalScript, 'utf8');
     const template = path.join(workspace, 'public', share.slice(1), 'index.html');
+    const original = await readFile(template, 'utf8');
+    await writeFile(template, original.replace('<!--__LEAVE_BOOTSTRAP__-->', ''), 'utf8');
+    await assert.rejects(prepareShareInline(workspace), /Invalid public share template/);
     await writeFile(template, '<html><title>Incomplete</title></html>', 'utf8');
     await assert.rejects(prepareShareInline(workspace), /Share template does not match/);
 });
