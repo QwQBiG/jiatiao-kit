@@ -23,11 +23,20 @@ export async function prepareShareInline(workspace) {
         }
     }, new URL(share, 'https://example.test'));
     if (!replacements) throw Error('Could not embed the public share assets. Check the files and their references.');
-    const html = (await readFile(path.join(publicRoot, share.slice(1), 'index.html'), 'utf8')).replaceAll('\r\n', '\n');
-    if (replacements.some(([original]) => html.split(original).length !== 2)) {
-        throw Error('Share template does not match its asset references');
+    let html = await readFile(path.join(publicRoot, share.slice(1), 'index.html'), 'utf8');
+    const markers = ['__CARD_PAGE_URL__', '__CARD_IMAGE_URL__', '<meta charset="utf-8">', '<!--__LEAVE_BOOTSTRAP__-->'];
+    for (const [original, value] of replacements) {
+        const tag = html.includes(original) ? original : original.replaceAll('\n', '\r\n');
+        if (html.split(tag).length !== 2 || markers.some(marker => value.includes(marker))) {
+            throw Error('Share template does not match its asset references');
+        }
+        html = html.replace(tag, () => value);
     }
-    const bundle = { link: SHARE_ASSET_LINK, replacements };
+    if (markers.some(marker => !html.includes(marker)) || html.split('<!--__LEAVE_BOOTSTRAP__-->').length !== 2 ||
+        /<script\b[^>]*\bid=["']leaveBootstrap["']/i.test(html) || !/<\/html>\s*$/i.test(html)) {
+        throw Error('Invalid public share template');
+    }
+    const bundle = { link: SHARE_ASSET_LINK, html };
     await writeFile(path.join(workspace, 'functions/_shared/share-inline-build.js'),
         'export default ' + JSON.stringify(bundle) + ';\n', 'utf8');
 }

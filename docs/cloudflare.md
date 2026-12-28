@@ -70,7 +70,7 @@ node tools/cloudflare.mjs check
 node tools/cloudflare.mjs deploy
 ```
 
-`build` 在本地编译 Functions。`check` 读取远程资源并核对所选 D1。`build` 和 `deploy` 都从本次构建的静态目录提前生成分享页内联样式和脚本，减少运行时资源读取。
+`build` 在本地编译 Functions。`check` 读取远程资源并核对所选 D1。`build` 和 `deploy` 从本次发布的静态目录生成包含样式和脚本的分享页 HTML 模板。打开链接时无需再读取静态模板。分享地址、当前时间和请假记录仍按请求生成，返回的页面不缓存。
 
 `deploy` 在你确认后应用该环境迁移，再明确发布到预览分支。发布后用无痕窗口核对管理入口需要登录、后台权限正确、分享链接可用。
 
