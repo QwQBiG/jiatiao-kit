@@ -72,6 +72,8 @@ node tools/cloudflare.mjs deploy
 
 `build` 在本地编译 Functions。`check` 读取远程资源并核对所选 D1。`build` 和 `deploy` 从本次发布的静态目录生成包含样式和脚本的分享页 HTML 模板。打开链接时无需再读取静态模板。分享地址、当前时间和请假记录仍按请求生成，返回的页面不缓存。
 
+管理页的脚本会在临时工作区合并。脚本和样式表按最终内容分别生成文件名，浏览器可以在私有缓存中复用一年。管理页 HTML、会话和数据接口仍不缓存。管理页新增模块时，请同步更新 `tools/prepare-admin-assets.mjs` 的公开模块清单和 HTML 预加载标签。
+
 `deploy` 在你确认后应用该环境迁移，再明确发布到预览分支。发布后用无痕窗口核对管理入口需要登录、后台权限正确、分享链接可用。
 
 脚本在 `.local/cloudflare/` 内创建临时工作区，仅复制 `public/`、`functions/`、`migrations/`，并生成对应环境的 `wrangler.jsonc`。结束时清理这一工作区，不覆盖仓库中的 Wrangler 文件。Pages 的 Dashboard 拖放不会编译 `functions/`，不要用拖放 `public/` 代替此流程。
