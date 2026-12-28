@@ -62,13 +62,19 @@ export async function onRequestPatch(context) {
     try {
         var body = await context.request.json();
         if (!['disable', 'restore'].includes(body.action)) return json({ error: 'INVALID_ACTION' }, 400);
-        var row = await findRecord(context);
-        if (!row) return json({ error: 'NOT_FOUND' }, 404);
-        var revokedAt = body.action === 'disable' ? new Date().toISOString() : null;
-        var update = context.env.DB.prepare(
-            'UPDATE leave_share_records SET revoked_at = ?1, updated_at = ?2 WHERE token_hash = ?3'
-        ).bind(revokedAt, new Date().toISOString(), row.token_hash);
-        await context.env.DB.batch([update, auditStatement(context.env.DB, user, body.action, row)]);
+        var shareId = String(context.params.id || '').toLowerCase();
+        var now = new Date().toISOString();
+        var revokedAt = body.action === 'disable' ? now : null;
+        var update = context.env.DB.prepare(`UPDATE leave_share_records
+            SET revoked_at = ?1, updated_at = ?2 WHERE share_id = ?3 RETURNING share_id`)
+            .bind(revokedAt, now, shareId);
+        // Both statements use the same unique key. A missing record produces no audit entry.
+        var audit = context.env.DB.prepare(`INSERT INTO admin_audit_log
+            (actor_email, action, token_hash, student_id, student_name)
+            SELECT ?1, ?2, token_hash, student_id, name FROM leave_share_records WHERE share_id = ?3`)
+            .bind(user.email, body.action, shareId);
+        var [updated] = await context.env.DB.batch([update, audit]);
+        if (!updated.results.length) return json({ error: 'NOT_FOUND' }, 404);
         return json({ ok: true, disabled: Boolean(revokedAt) });
     } catch (error) {
         console.error('Admin record state change failed', error);

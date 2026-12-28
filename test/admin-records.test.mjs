@@ -42,6 +42,28 @@ test('owner records keep the existing DTO, independent snapshots and live share 
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM leave_share_records').get().n, 3);
 });
 
+test('state and audit use one batch, including when the record is missing', async t => {
+    const { db, trace, context, add } = await fixture(t);
+    const record = await add();
+    const change = (action, id = record.shareId) => toggle(context({ action }, id, owner, 'PATCH'));
+    trace.reads.length = trace.batches.length = 0;
+    const result = await change('disable', record.shareId.toUpperCase());
+    assert.deepEqual(await result.json(), { ok: true, disabled: true });
+    assert.equal(trace.reads.length, 0);
+    assert.equal(trace.batches.length, 1);
+    assert.equal((await change('restore', '0'.repeat(32))).status, 404);
+    const logs = db.prepare("SELECT * FROM admin_audit_log WHERE action != 'create'").all();
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].actor_email, owner.email);
+    assert.equal(logs[0].action, 'disable');
+    assert.equal(logs[0].student_id, record.studentId);
+    assert.equal(logs[0].token_hash, db.prepare('SELECT token_hash FROM leave_share_records').get().token_hash);
+    db.exec("CREATE TRIGGER reject_log BEFORE INSERT ON admin_audit_log BEGIN SELECT RAISE(ABORT, 'test'); END");
+    t.mock.method(console, 'error', () => {});
+    assert.equal((await change('restore')).status, 503);
+    assert.ok(db.prepare('SELECT revoked_at FROM leave_share_records').get().revoked_at);
+});
+
 test('member creation and editing retain server-owned identity and cannot cross student scope', async t => {
     const { db, trace, context, add } = await fixture(t);
     const original = await add(), other = await add({ ...recordInput, studentId: 'EXAMPLE-002' });
